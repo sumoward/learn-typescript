@@ -1,0 +1,1 @@
+{"author":"Brian Ward","description":"Shows meetings.","entryPoint":"main.js","id":"Meeting HUD","kind":"bar-widget","name":"Meeting HUD","permissions":["shell","shell","root"],"previewImage":"docs/screenshot.png","version":"v1"}
