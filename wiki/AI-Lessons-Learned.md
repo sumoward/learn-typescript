@@ -15,14 +15,29 @@ omarchy-plugin-validator on 2026-12-19.
   ship, the way a user runs it.
 - **Assumed the manifest format.** There is no published official
   schema in hand, so the honest move was to label this a learning
-  model in the README and code, capturing the one rule known for
-  certain (root `preview.png`) rather than inventing authority.
+  model in the README and code, rather than inventing authority.
 - **Duplicate-permission check is masked when another permission is
   also invalid.** Zod runs the array element checks first; if one
   element is not in the enum, the `.refine` for duplicates never
   reports. The manifest is still rejected, but with one fewer issue
   than a human would list. Worth knowing before promising "all
   problems at once".
+
+## What the review found
+
+- **A workflow in `docs/` is not CI.** The original build staged YAML
+  outside the directory GitHub Actions reads. The workflow now lives in
+  `.github/workflows/` and exercises the compiled CLI, not just the
+  TypeScript sources.
+- **An extension check is not a path policy.** The original schema
+  checked the suffix, but not whether a path was repository-relative.
+  The schema now checks both. No plugin code or entry-point path is opened.
+- **Runtime output is not editor input.** The original schema export
+  required `autostart` on a service even though the validator can
+  default it. Zod's input-mode export makes that distinction visible.
+- **A successful schema parse is not a successful CLI invocation.**
+  The old CLI could print `OK` for a failed preview and then exit 1.
+  Built-CLI tests check the status, text and JSON together.
 
 ## What TypeScript taught
 
@@ -38,9 +53,9 @@ omarchy-plugin-validator on 2026-12-19.
   handling of `argv[i]` possibly being `undefined`;
   `exactOptionalPropertyTypes` distinguishes "absent" from "present
   but undefined", which matters for JSON round-tripping.
-- **`unknown` over `any` is the whole game** at an input boundary:
-  `JSON.parse` returns `any`, so casting straight to `unknown` and
-  validating keeps the unsoundness contained to one line.
+- **Use `unknown` at an input boundary.** `JSON.parse` returns `any`,
+  so giving its result the type `unknown` and then validating it
+  prevents unchecked property access.
 - **NodeNext ESM has opinions**: relative imports need the `.js`
   extension even though the source is `.ts` — the specifier names the
   output file, not the source file.

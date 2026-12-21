@@ -6,7 +6,8 @@ omarchy-plugin-validator is a command-line tool. Accessibility commitments:
   Every manifest is labelled in words (`OK` / `INVALID`), warnings and
   errors are prefixed in words, and `--json` gives the same result in
   machine-readable form.
-- Exit codes are documented (0 valid, 1 invalid, 2 usage or I/O error)
+- Exit codes are documented (0 valid, 1 validation failed, 2 usage,
+  invalid JSON or I/O error)
   so scripts and assistive tooling never have to parse prose.
 - Error messages name the exact field (`previewImage`, `permissions.2`)
   and say what was expected, in plain language, without stack traces.

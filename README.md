@@ -6,9 +6,8 @@ validator and CLI for Omarchy plugin manifests — the kind of messy-JSON
 boundary where TypeScript earns its keep.
 
 > Note: the manifest format here is a learning model, not a claim about
-> the official marketplace schema. It captures the checks that bit in
-> practice in December 2026, above all a `preview.png` at the repository
-> root (250 plugins were delisted when that rule landed).
+> the official marketplace schema. The example models the root
+> `preview.png` requirement that motivated the project.
 
 ## What it checks
 
@@ -20,28 +19,46 @@ boundary where TypeScript earns its keep.
   discriminated union, so each kind only accepts its own fields
   (a widget cannot carry a theme's `darkMode`) and its own entry-point
   extension (`.qml`, `.sh`/`.js`/`.py`, `.json`/`.conf`/`.toml`)
-- with `--root <plugin-dir>`, that `preview.png` really exists there
-  and really is a PNG (magic bytes, not just the name)
+- `entryPoint` is a repository-relative path, such as `widgets/Clock.qml`:
+  segments begin with an ASCII letter, digit or underscore and may also
+  contain dots and hyphens; use `/` between segments
+- `homepage`, if supplied, is an HTTP or HTTPS URL
+- with `--root <plugin-dir>`, `preview.png` is a regular file with a PNG
+  signature, not a symlink. This does not decode the image or check that
+  the entry point exists. The validator never executes plugin code.
 
 The TypeScript types and the runtime validator are one definition:
 a [Zod](https://zod.dev) schema, with `z.infer` deriving the types.
-`--schema` exports the same schema as JSON Schema for editors.
+`--schema` exports a JSON Schema for editor checks on input. Zod is
+the authoritative runtime check: editors do not apply its trimming
+or necessarily enforce URL formats the same way.
 
 ## Run it
 
+Use Node.js 22.12+ on the 22.x line, or Node.js 24+ (CI runs 22 and 24).
+
 ```sh
-npm install
+npm ci
 npm run build
 node dist/cli.js examples/valid-manifest.json
 node dist/cli.js examples/invalid-manifest.json
-node dist/cli.js --root /path/to/my-plugin manifest.json
+node dist/cli.js --root /path/to/my-plugin /path/to/my-plugin/manifest.json
 node dist/cli.js --schema > manifest.schema.json
 cat manifest.json | node dist/cli.js --json -
 ```
 
-Exit codes: `0` every manifest valid, `1` a manifest was invalid (or a
-`--root` preview check failed), `2` usage or I/O error. Warnings never
-change the exit code.
+Exit codes: `0` every manifest valid, `1` a manifest or preview failed
+validation, `2` usage error, invalid JSON or I/O error. For a batch,
+the highest exit code wins. Warnings never change the exit code.
+The same `--root` applies to the entire invocation; it does not change
+how manifest file arguments are resolved. Use `--` before a filename
+starting with a hyphen, and use `-` at most once to read from stdin.
+
+With `--json`, stdout is an array in input order. Each item has a
+`file` and an `ok` flag. Success includes `manifest` and `warnings`;
+failure includes `issues` (manifest validation), `previewProblem`
+(preview check) or `error` (read or parse error). Usage errors are
+reported on stderr before any inputs are read.
 
 ## Terminal demo
 
@@ -54,7 +71,7 @@ INVALID examples/invalid-manifest.json
   id: id must be kebab-case, e.g. omarchy-meeting-hud
   version: version must be semantic versioning, e.g. 1.2.0
   previewImage: previewImage must be exactly "preview.png" at the repository root
-  permissions.2: Invalid option: expected one of "notifications"|"network"|…
+  permissions.2: Invalid option: expected one of "notifications"|"network"|"filesystem-read"|"filesystem-write"|"shell"|"clipboard"|"audio"|"bluetooth"
   entryPoint: a bar-widget entryPoint must be a .qml file
 ```
 
@@ -62,20 +79,18 @@ INVALID examples/invalid-manifest.json
 
 ```sh
 npm run typecheck   # tsc, strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes
-npm test            # vitest, 12 tests
+npm test            # builds dist/, then runs manifest and built-CLI tests
 ```
 
-CI is staged at [`docs/github-actions-ci.yml`](docs/github-actions-ci.yml);
-move it to `.github/workflows/ci.yml` to enable it.
+[CI](.github/workflows/ci.yml) runs installation, type checking, build
+and tests on pull requests and pushes to `master`.
 
 ## Documentation
 
-- Wiki: https://github.com/sumoward/learn-typescript/wiki
-- AI lessons learned: https://github.com/sumoward/learn-typescript/wiki/AI-Lessons-Learned
-- Ideas: https://github.com/sumoward/learn-typescript/wiki/Ideas
-
-Seed pages for the wiki are kept in [`wiki/`](wiki/) in this repository
-until they are published to the GitHub wiki.
+- [Start the TypeScript lessons](lessons/README.md) for a guided tour and exercises.
+- [Wiki home](wiki/Home.md), [setup](wiki/Setup-and-Build.md),
+  [learning notes](wiki/Learning-Notes.md) and
+  [AI lessons learned](wiki/AI-Lessons-Learned.md) are versioned with the code.
 
 ## Contributing
 
