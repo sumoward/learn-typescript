@@ -26,8 +26,13 @@ export type Permission = z.infer<typeof permissionSchema>;
 /** Permissions that deserve a second look before a plugin is published. */
 const BROAD_PERMISSIONS: ReadonlySet<Permission> = new Set(["shell", "filesystem-write"]);
 
-const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const semver = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const kebabId = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+const entryPointPath = z.string().regex(
+  /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*$/,
+  "entryPoint must be a repository-relative path using letters, digits, underscores, dots, hyphens and /",
+);
 
 const base = {
   id: z.string().regex(kebabId, "id must be kebab-case, e.g. omarchy-meeting-hud"),
@@ -44,8 +49,13 @@ const base = {
     .max(PERMISSIONS.length)
     .refine((perms) => new Set(perms).size === perms.length, {
       message: "permissions must not contain duplicates",
-    }),
-  homepage: z.url().optional(),
+    })
+    .meta({ uniqueItems: true }),
+  homepage: z
+    .url()
+    .regex(/^[Hh][Tt][Tt][Pp][Ss]?:\/\//, "homepage must be an HTTP or HTTPS URL")
+    .meta({ format: "uri" })
+    .optional(),
   licence: z.literal("MIT").optional(),
 };
 
@@ -57,28 +67,26 @@ export const manifestSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     ...base,
     kind: z.literal("bar-widget"),
-    entryPoint: z.string().regex(/\.qml$/, "a bar-widget entryPoint must be a .qml file"),
+    entryPoint: entryPointPath.regex(/\.qml$/, "a bar-widget entryPoint must be a .qml file"),
     refreshIntervalSeconds: z.number().int().min(1).max(3600).optional(),
   }),
   z.strictObject({
     ...base,
     kind: z.literal("panel"),
-    entryPoint: z.string().regex(/\.qml$/, "a panel entryPoint must be a .qml file"),
+    entryPoint: entryPointPath.regex(/\.qml$/, "a panel entryPoint must be a .qml file"),
     width: z.number().int().min(200).max(2000).optional(),
   }),
   z.strictObject({
     ...base,
     kind: z.literal("service"),
-    entryPoint: z
-      .string()
+    entryPoint: entryPointPath
       .regex(/\.(sh|js|py)$/, "a service entryPoint must end in .sh, .js or .py"),
     autostart: z.boolean().default(false),
   }),
   z.strictObject({
     ...base,
     kind: z.literal("theme"),
-    entryPoint: z
-      .string()
+    entryPoint: entryPointPath
       .regex(/\.(json|conf|toml)$/, "a theme entryPoint must end in .json, .conf or .toml"),
     darkMode: z.boolean(),
   }),
@@ -163,7 +171,7 @@ export function describeManifest(manifest: PluginManifest): string {
     `${manifest.permissions.length} permission(s)`;
 }
 
-/** Export the same schema as JSON Schema for editors and other tooling. */
-export function manifestJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(manifestSchema) as Record<string, unknown>;
+/** Describe the input JSON, before Zod applies defaults or trims strings. */
+export function manifestJsonSchema() {
+  return z.toJSONSchema(manifestSchema, { io: "input" });
 }

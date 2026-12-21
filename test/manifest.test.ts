@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   describeManifest,
   manifestJsonSchema,
   validateManifest,
+  type PluginKind,
   type PluginManifest,
 } from "../src/manifest.js";
 
@@ -76,6 +77,19 @@ describe("validateManifest", () => {
     }
   });
 
+  it.each(["1.2.3-01", "1.2.3-a..b", "1.2.3+.", "1.2.3+build."])(
+    "rejects malformed semantic version %s",
+    (version) => {
+      expect(validateManifest({ ...validWidget, version })).toMatchObject({
+        ok: false, issues: [expect.objectContaining({ path: "version" })],
+      });
+    },
+  );
+
+  it("accepts prerelease and build identifiers", () => {
+    expect(validateManifest({ ...validWidget, version: "1.2.3-alpha.1+001" }).ok).toBe(true);
+  });
+
   it("rejects unknown and duplicate permissions", () => {
     const unknown = validateManifest({ ...validWidget, permissions: ["root"] });
     expect(unknown.ok).toBe(false);
@@ -99,6 +113,26 @@ describe("validateManifest", () => {
     if (!result.ok) {
       expect(result.issues.some((issue) => issue.path === "entryPoint")).toBe(true);
     }
+  });
+
+  it.each(["/widgets/Main.qml", "C:/widgets/Main.qml", "../Main.qml", "widgets/../Main.qml",
+    "./Main.qml", "widgets//Main.qml", "widgets\\Main.qml", "widgets/Bad\nName.qml"])(
+    "rejects a non-repository-relative or malformed entry point: %j",
+    (entryPoint) => {
+      expect(validateManifest({ ...validWidget, entryPoint })).toMatchObject({
+        ok: false, issues: [expect.objectContaining({ path: "entryPoint" })],
+      });
+    },
+  );
+
+  it("accepts a nested entry point", () => {
+    expect(validateManifest({ ...validWidget, entryPoint: "widgets/v2/Main.qml" }).ok).toBe(true);
+  });
+
+  it("requires a web URL when a homepage is present", () => {
+    expect(validateManifest({ ...validWidget, homepage: "mailto:brian@example.com" }).ok).toBe(false);
+    expect(validateManifest({ ...validWidget, homepage: "https://" }).ok).toBe(false);
+    expect(validateManifest({ ...validWidget, homepage: "HTTPS://example.com" }).ok).toBe(true);
   });
 
   it("warns, without failing, on broad permissions", () => {
@@ -128,9 +162,41 @@ describe("describeManifest", () => {
         author: "Brian Ward", previewImage: "preview.png", permissions: [],
         kind: "theme", entryPoint: "theme.json", darkMode: true,
       },
+      {
+        ...validWidget, kind: "panel", entryPoint: "Panel.qml", permissions: [],
+      },
+      {
+        ...validWidget, kind: "service", entryPoint: "run.sh", permissions: [], autostart: false,
+      },
     ];
     expect(describeManifest(samples[0]!)).toContain("bar widget");
     expect(describeManifest(samples[1]!)).toContain("theme (theme.json, dark)");
+    expect(describeManifest(samples[2]!)).toContain("panel (Panel.qml)");
+    expect(describeManifest(samples[3]!)).toContain("service (run.sh, autostart: no)");
+  });
+});
+
+describe("manifest types", () => {
+  type ManifestByKind = {
+    [Kind in PluginKind]: Extract<PluginManifest, { kind: Kind }>;
+  };
+
+  function isKind<Kind extends PluginKind>(
+    manifest: PluginManifest, kind: Kind,
+  ): manifest is ManifestByKind[Kind] {
+    return manifest.kind === kind;
+  }
+
+  it("narrows the union using a kind passed to a generic type guard", () => {
+    const { refreshIntervalSeconds: _drop, ...rest } = validWidget;
+    const theme = {
+      ...rest, kind: "theme", entryPoint: "theme.json", permissions: [], darkMode: true,
+    } satisfies PluginManifest;
+    expectTypeOf(theme.kind).toEqualTypeOf<"theme">();
+    const result = validateManifest(theme);
+    if (!result.ok || !isKind(result.manifest, "theme")) throw new Error("expected a theme");
+    expectTypeOf(result.manifest).toEqualTypeOf<ManifestByKind["theme"]>();
+    expect(result.manifest.darkMode).toBe(true);
   });
 });
 
@@ -142,5 +208,22 @@ describe("manifestJsonSchema", () => {
       expect(text).toContain(kind);
     }
     expect(text).toContain("preview.png");
+  });
+
+  it("describes strict input objects, unique permissions and the service default", () => {
+    const schema = manifestJsonSchema();
+    const service = schema.oneOf?.find((branch) => {
+      const kind = branch.properties?.kind;
+      return typeof kind === "object" && kind.const === "service";
+    });
+    expect(service).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        autostart: { type: "boolean", default: false },
+        permissions: { uniqueItems: true },
+        entryPoint: { allOf: [expect.any(Object), { pattern: "\\.(sh|js|py)$" }] },
+      },
+    });
+    expect(service?.required).not.toContain("autostart");
   });
 });
